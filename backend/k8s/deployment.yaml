@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: video-processing-api
+  labels:
+    app: video-processing-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: video-processing-api
+  template:
+    metadata:
+      labels:
+        app: video-processing-api
+    spec:
+      containers:
+      - name: api
+        image: your-username/video-processing-api:latest
+        ports:
+        - containerPort: 8000
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: video-processing-secrets
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: video-processing-secrets
+              key: redis-url
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      - name: celery-worker
+        image: your-username/video-processing-api:latest
+        command: ["celery", "-A", "app.celery_app", "worker", "--loglevel=info", "--pool=solo"]
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: video-processing-secrets
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: video-processing-secrets
+              key: redis-url
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: video-processing-api-service
+spec:
+  selector:
+    app: video-processing-api
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 8000
+  type: LoadBalancer
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: video-processing-secrets
+type: Opaque
+data:
+  database-url: cG9zdGdyZXNxbDovL3VzZXI6cGFzc0BkYjoxMjM0L3ZpZGVvX3Byb2Nlc3NpbmdfZGI=  # base64 encoded
+  redis-url: cmVkaXM6Ly9yZWRpczoxMjM0LzA=  # base64 encoded
